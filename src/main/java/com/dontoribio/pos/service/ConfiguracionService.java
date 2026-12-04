@@ -1,7 +1,10 @@
 package com.dontoribio.pos.service;
 
 import com.dontoribio.pos.dao.ConfiguracionDAO;
+import com.dontoribio.pos.util.PasswordUtil;
 import com.dontoribio.pos.dao.impl.ConfiguracionDAOImpl;
+
+import java.util.Optional;
 
 /**
  * Datos propios de esta instalacion: nombre del negocio y clave de recuperacion del negocio
@@ -15,11 +18,27 @@ public class ConfiguracionService {
     public static final String CLAVE_RECUPERACION = "clave_recuperacion";
 
     /**
-     * Clave maestra de soporte: funciona en cualquier instalacion, sin importar la clave de
-     * recuperacion que haya elegido el cliente. Es la unica clave que se repite entre
-     * instalaciones. Nunca se muestra en la app ni se documenta para el cliente.
+     * Clave maestra de soporte (opcional). Ya NO esta escrita en el codigo: cualquiera que
+     * descompilara el .jar la habria obtenido y podria saltarse el bloqueo de login. Ahora solo
+     * existe si quien instala el sistema la define fuera del programa, en la variable de entorno
+     * POS_SOPORTE_CLAVE o en la propiedad de JVM -Dpos.soporte.clave. Si no se define, no hay
+     * clave maestra.
      */
-    public static final String CLAVE_MAESTRA_SOPORTE = "Soporte-7F3K9QXZ21LM";
+    static String claveMaestraSoporte() {
+        String valor = System.getProperty("pos.soporte.clave");
+        if (valor == null || valor.isBlank()) {
+            valor = System.getenv("POS_SOPORTE_CLAVE");
+        }
+        return valor == null || valor.isBlank() ? null : valor;
+    }
+
+    /** true si el texto coincide con la clave maestra de soporte configurada (comparacion en tiempo constante). */
+    public boolean esClaveMaestraSoporte(String ingresada) {
+        String maestra = claveMaestraSoporte();
+        return maestra != null && ingresada != null && java.security.MessageDigest.isEqual(
+                maestra.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                ingresada.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
 
     private final ConfiguracionDAO configuracionDAO;
 
@@ -37,7 +56,7 @@ public class ConfiguracionService {
 
     public void guardarConfiguracionInicial(String nombreNegocio, String claveRecuperacion) {
         configuracionDAO.guardar(CLAVE_NOMBRE_NEGOCIO, nombreNegocio);
-        configuracionDAO.guardar(CLAVE_RECUPERACION, claveRecuperacion);
+        configuracionDAO.guardar(CLAVE_RECUPERACION, PasswordUtil.hashPassword(claveRecuperacion));
     }
 
     public void guardarNombreNegocio(String nombreNegocio) {
@@ -45,7 +64,7 @@ public class ConfiguracionService {
     }
 
     public void cambiarClaveRecuperacion(String nuevaClave) {
-        configuracionDAO.guardar(CLAVE_RECUPERACION, nuevaClave);
+        configuracionDAO.guardar(CLAVE_RECUPERACION, PasswordUtil.hashPassword(nuevaClave));
     }
 
     /**
@@ -56,11 +75,23 @@ public class ConfiguracionService {
         if (ingresada == null) {
             return false;
         }
-        if (CLAVE_MAESTRA_SOPORTE.equals(ingresada)) {
+        if (esClaveMaestraSoporte(ingresada)) {
             return true;
         }
-        return configuracionDAO.obtener(CLAVE_RECUPERACION)
-                .filter(ingresada::equals)
-                .isPresent();
+        Optional<String> guardada = configuracionDAO.obtener(CLAVE_RECUPERACION);
+        if (guardada.isEmpty()) {
+            return false;
+        }
+        String valor = guardada.get();
+        if (valor.startsWith("$2")) {
+            return PasswordUtil.verificarPassword(ingresada, valor);
+        }
+        // Instalaciones antiguas guardaban la clave en texto plano: se acepta una vez y se
+        // reemplaza por su hash BCrypt.
+        if (valor.equals(ingresada)) {
+            configuracionDAO.guardar(CLAVE_RECUPERACION, PasswordUtil.hashPassword(ingresada));
+            return true;
+        }
+        return false;
     }
 }

@@ -22,4 +22,11 @@ public interface VentaDAO {
 
     /** Carga la venta completa (cliente, cajero, detalles con producto y pagos) para reimprimir su comprobante. */
     Optional<Venta> buscarVentaCompleta(Long id);
+
+    /**
+     * Anula una venta EMITIDA: cambia su estado, registra quien/cuando/por que y devuelve el
+     * stock de sus productos, todo en una transaccion.
+     * @throws IllegalStateException si la venta no existe o ya estaba anulada
+     */
+    void anularVenta(Long ventaId, Long usuarioAnulacionId, String motivo);
 }

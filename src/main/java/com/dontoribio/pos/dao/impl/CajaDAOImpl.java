@@ -24,7 +24,7 @@ public class CajaDAOImpl implements CajaDAO {
     public Caja abrirCaja(Caja caja) {
         // RETURNING no es portable entre motores (H2 no lo soporta); el id generado se
         // recupera con getGeneratedKeys(), que funciona igual en H2 y en Postgres.
-        String sql = "INSERT INTO caja (usuario_id, fecha_apertura, monto_inicial) VALUES (?, ?, ?)";
+        String sql = "INSERT INTO caja (usuario_id, fecha_apertura, monto_inicial, estado, marca_abierta) VALUES (?, ?, ?, 'ABIERTA', 1)";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             LocalDateTime fechaApertura = caja.getFechaApertura() != null ? caja.getFechaApertura() : LocalDateTime.now();
@@ -40,6 +40,10 @@ public class CajaDAOImpl implements CajaDAO {
             caja.setFechaApertura(fechaApertura);
             return caja;
         } catch (SQLException e) {
+            // 23505 = unique_violation: el indice ux_caja_una_abierta impide dos cajas abiertas.
+            if ("23505".equals(e.getSQLState())) {
+                throw new IllegalStateException("Ya existe una caja abierta; cierrela antes de abrir otra", e);
+            }
             LOG.error("Error al abrir caja (usuario={})", caja.getUsuario() == null ? null : caja.getUsuario().getId(), e);
             throw new RuntimeException("Error al abrir caja", e);
         }
@@ -72,28 +76,41 @@ public class CajaDAOImpl implements CajaDAO {
     }
 
     @Override
-    public void cerrarCaja(Long id, LocalDateTime fechaCierre, BigDecimal montoFinal) {
-        String sql = "UPDATE caja SET fecha_cierre = ?, monto_final = ? WHERE id = ?";
+    public void cerrarCaja(Long id, LocalDateTime fechaCierre, BigDecimal montoFinal, BigDecimal montoEsperado,
+                           Long usuarioCierreId, String observaciones) {
+        String sql = "UPDATE caja SET fecha_cierre = ?, monto_final = ?, monto_esperado = ?, diferencia = ?, " +
+                "usuario_cierre_id = ?, observaciones = ?, estado = 'CERRADA', marca_abierta = NULL " +
+                "WHERE id = ? AND estado = 'ABIERTA'";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setTimestamp(1, Timestamp.valueOf(fechaCierre));
             ps.setBigDecimal(2, montoFinal);
-            ps.setLong(3, id);
-            ps.executeUpdate();
+            ps.setBigDecimal(3, montoEsperado);
+            ps.setBigDecimal(4, montoFinal.subtract(montoEsperado));
+            if (usuarioCierreId == null) {
+                ps.setNull(5, Types.BIGINT);
+            } else {
+                ps.setLong(5, usuarioCierreId);
+            }
+            ps.setString(6, observaciones);
+            ps.setLong(7, id);
+            if (ps.executeUpdate() == 0) {
+                throw new IllegalStateException("La caja no existe o ya estaba cerrada");
+            }
         } catch (SQLException e) {
             throw new RuntimeException("Error al cerrar caja", e);
         }
     }
 
     @Override
-    public Map<MetodoPago, BigDecimal> resumenVentasDesde(LocalDateTime desde) {
+    public Map<MetodoPago, BigDecimal> resumenVentasPorCaja(Long cajaId) {
         String sql = "SELECT p.metodo_pago, SUM(p.monto) AS total " +
                 "FROM pagos p JOIN ventas v ON v.id = p.venta_id " +
-                "WHERE v.fecha >= ? GROUP BY p.metodo_pago";
+                "WHERE v.caja_id = ? AND v.estado = 'EMITIDA' GROUP BY p.metodo_pago";
         Map<MetodoPago, BigDecimal> resumen = new EnumMap<>(MetodoPago.class);
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.valueOf(desde));
+            ps.setLong(1, cajaId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     resumen.put(MetodoPago.valueOf(rs.getString("metodo_pago")), rs.getBigDecimal("total"));

@@ -63,6 +63,7 @@ public final class SchemaInitializer {
                 return false;
             }
             ejecutarScript(conn, "/db/schema.sql");
+            aplicarMigraciones(conn);
             if (primerArranque) {
                 LOG.info("Primer arranque: sembrando el catalogo inicial de productos");
                 ejecutarScript(conn, "/db/productos.sql");
@@ -91,6 +92,51 @@ public final class SchemaInitializer {
         }
     }
 
+    /**
+     * Migraciones versionadas (db/migrations/V{n}__*.sql). La version aplicada se guarda en la
+     * tabla "configuracion" (clave schema_version), asi cada migracion corre una sola vez por
+     * instalacion y las instalaciones antiguas reciben los cambios al actualizar el programa.
+     */
+    private static final String CLAVE_VERSION_ESQUEMA = "schema_version";
+    private static final String[] MIGRACIONES = {"/db/migrations/V2__caja_usuarios_ventas.sql"};
+
+    private static void aplicarMigraciones(Connection conn) throws SQLException, IOException {
+        int versionActual = leerVersionEsquema(conn);
+        for (int i = 0; i < MIGRACIONES.length; i++) {
+            int version = i + 2; // V1 es schema.sql
+            if (version <= versionActual) {
+                continue;
+            }
+            LOG.info("Aplicando migracion de base de datos {}", MIGRACIONES[i]);
+            ejecutarScript(conn, MIGRACIONES[i]);
+            guardarVersionEsquema(conn, version);
+        }
+    }
+
+    private static int leerVersionEsquema(Connection conn) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT valor FROM configuracion WHERE clave = ?")) {
+            ps.setString(1, CLAVE_VERSION_ESQUEMA);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Integer.parseInt(rs.getString(1)) : 1;
+            }
+        }
+    }
+
+    private static void guardarVersionEsquema(Connection conn, int version) throws SQLException {
+        try (PreparedStatement upd = conn.prepareStatement("UPDATE configuracion SET valor = ? WHERE clave = ?")) {
+            upd.setString(1, String.valueOf(version));
+            upd.setString(2, CLAVE_VERSION_ESQUEMA);
+            if (upd.executeUpdate() > 0) {
+                return;
+            }
+        }
+        try (PreparedStatement ins = conn.prepareStatement("INSERT INTO configuracion (clave, valor) VALUES (?, ?)")) {
+            ins.setString(1, CLAVE_VERSION_ESQUEMA);
+            ins.setString(2, String.valueOf(version));
+            ins.executeUpdate();
+        }
+    }
+
     private static boolean existeTabla(Connection conn, String nombreTabla) throws SQLException {
         try (ResultSet rs = conn.getMetaData().getTables(null, null, nombreTabla, null)) {
             return rs.next();
@@ -102,8 +148,20 @@ public final class SchemaInitializer {
         try (Statement st = conn.createStatement()) {
             for (String sentencia : sql.split(";")) {
                 String limpio = sentencia.strip();
-                if (!limpio.isEmpty()) {
+                if (limpio.isEmpty()) {
+                    continue;
+                }
+                try {
                     st.execute(limpio);
+                } catch (SQLException e) {
+                    // Una restriccion nueva (CHECK/FK) puede fallar si hay datos antiguos que no
+                    // la cumplen: se avisa y se sigue, para no dejar al negocio sin sistema.
+                    if (limpio.toUpperCase().contains("ADD CONSTRAINT")) {
+                        LOG.warn("No se pudo aplicar la restriccion (datos antiguos incompatibles): {} -> {}",
+                                limpio.replaceAll("\\s+", " "), e.getMessage());
+                    } else {
+                        throw e;
+                    }
                 }
             }
         }

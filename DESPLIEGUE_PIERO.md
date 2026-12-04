@@ -20,6 +20,10 @@ La URL debe apuntar al archivo H2 preparado, por ejemplo jdbc:h2:file:C:/desplie
 
 POS_APP recibe SELECT, INSERT, UPDATE y DELETE sobre las once tablas del esquema. El arranque prod omite DDL y siembra de datos. El test automatizado comprueba operaciones CRUD y rechazo de DROP TABLE y CREATE USER en una base H2 temporal.
 
+## Esquema en producción
+
+El arranque `prod` no ejecuta DDL. Antes de usar una versión nueva, el administrador debe aplicar con una cuenta administradora, en orden, `db/schema.sql` y `db/migrations/V2__caja_usuarios_ventas.sql` (y registrar `schema_version = 2` en la tabla `configuracion`). Sin esas columnas (`ventas.caja_id`, `caja.estado`, `usuarios.intentos_fallidos`...) la aplicación falla al vender, abrir caja o iniciar sesión.
+
 ## Arranque prod
 
 En una terminal con el JAR ya construido:

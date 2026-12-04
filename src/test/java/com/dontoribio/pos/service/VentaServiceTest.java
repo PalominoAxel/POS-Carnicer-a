@@ -2,6 +2,8 @@ package com.dontoribio.pos.service;
 
 import com.dontoribio.pos.dao.ClienteDAO;
 import com.dontoribio.pos.dao.VentaDAO;
+import com.dontoribio.pos.model.Caja;
+import com.dontoribio.pos.model.Rol;
 import com.dontoribio.pos.model.Cliente;
 import com.dontoribio.pos.model.DetalleVenta;
 import com.dontoribio.pos.model.MetodoPago;
@@ -21,6 +23,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -161,14 +164,67 @@ class VentaServiceTest {
         usuario.setId(1L);
         Cliente cliente = new Cliente();
         cliente.setId(2L);
-        Venta venta = new Venta();
-        venta.setUsuario(usuario);
-        venta.setCliente(cliente);
+        Venta venta = ventaConCajaAbierta(usuario, cliente);
 
         ventaService.registrarVenta(venta);
 
         ArgumentCaptor<Venta> captor = ArgumentCaptor.forClass(Venta.class);
         verify(ventaDAO).registrarVenta(captor.capture());
         assertSame(venta, captor.getValue());
+    }
+
+    private Venta ventaConCajaAbierta(Usuario usuario, Cliente cliente) {
+        Producto producto = new Producto();
+        producto.setId(10L);
+        Venta venta = ventaService.construirVenta(usuario, cliente, null, null,
+                List.of(new DetalleVenta(producto, new BigDecimal("1.000"), new BigDecimal("10.00"))), MetodoPago.EFECTIVO);
+        Caja caja = new Caja();
+        caja.setId(5L);
+        venta.setCaja(caja);
+        return venta;
+    }
+
+    @Test
+    void registrarVenta_sinCajaAbierta_seRechazaYNoLlegaAlDAO() {
+        Usuario usuario = new Usuario();
+        usuario.setId(1L);
+        Cliente cliente = new Cliente();
+        cliente.setId(2L);
+        Venta venta = ventaConCajaAbierta(usuario, cliente);
+        venta.setCaja(null);
+
+        assertThrows(IllegalStateException.class, () -> ventaService.registrarVenta(venta));
+        verify(ventaDAO, never()).registrarVenta(any());
+    }
+
+    @Test
+    void registrarVenta_conPagosQueNoSumanElTotal_seRechaza() {
+        Usuario usuario = new Usuario();
+        usuario.setId(1L);
+        Cliente cliente = new Cliente();
+        cliente.setId(2L);
+        Venta venta = ventaConCajaAbierta(usuario, cliente);
+        venta.setPagos(new java.util.ArrayList<>());
+
+        assertThrows(IllegalArgumentException.class, () -> ventaService.registrarVenta(venta));
+        verify(ventaDAO, never()).registrarVenta(any());
+    }
+
+    @Test
+    void anularVenta_soloAdministradorActivoConMotivo() {
+        Usuario cajero = new Usuario();
+        cajero.setId(1L);
+        cajero.setRol(Rol.CAJERO);
+        cajero.setActivo(true);
+        assertThrows(IllegalArgumentException.class, () -> ventaService.anularVenta(cajero, 9L, "error"));
+
+        Usuario admin = new Usuario();
+        admin.setId(2L);
+        admin.setRol(Rol.ADMINISTRADOR);
+        admin.setActivo(true);
+        assertThrows(IllegalArgumentException.class, () -> ventaService.anularVenta(admin, 9L, " "));
+
+        ventaService.anularVenta(admin, 9L, "cobro duplicado");
+        verify(ventaDAO).anularVenta(9L, 2L, "cobro duplicado");
     }
 }

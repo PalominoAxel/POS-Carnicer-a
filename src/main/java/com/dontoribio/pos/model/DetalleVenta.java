@@ -11,6 +11,16 @@ public class DetalleVenta {
     private BigDecimal pesoKg;
     private BigDecimal precioUnitario;
     private BigDecimal importe;
+    private String nombreProducto;
+
+    /** Nombre del producto al momento de la venta (detalle_ventas.nombre_producto). */
+    public String getNombreProducto() {
+        return nombreProducto != null ? nombreProducto : (producto != null ? producto.getNombre() : null);
+    }
+
+    public void setNombreProducto(String nombreProducto) {
+        this.nombreProducto = nombreProducto;
+    }
 
     public DetalleVenta() {
     }

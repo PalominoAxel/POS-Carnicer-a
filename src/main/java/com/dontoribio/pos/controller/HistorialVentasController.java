@@ -64,7 +64,8 @@ public class HistorialVentasController {
                         .map(Enum::name)
                         .collect(Collectors.joining(" + "))));
         colComprobante.setCellValueFactory(data ->
-                new javafx.beans.property.SimpleStringProperty(data.getValue().getTipoComprobante().name()));
+                new javafx.beans.property.SimpleStringProperty(data.getValue().getTipoComprobante().name()
+                        + (data.getValue().getEstado() == com.dontoribio.pos.model.EstadoVenta.ANULADA ? " (ANULADA)" : "")));
 
         colVer.setCellFactory(columna -> new TableCell<>() {
             private final Button boton = new Button("Ver");
@@ -83,49 +84,20 @@ public class HistorialVentasController {
         cargarVentasDelDia();
     }
 
+    /** Carga las ventas reales de hoy desde la base de datos (antes mostraba datos de prueba fijos). */
     private void cargarVentasDelDia() {
-        // En lugar de llamar a ventaDAO.listarPorFecha(LocalDate.now()); cargamos datos de prueba:
-        java.util.List<Venta> ventas = new java.util.ArrayList<>();
-
-        // Venta 1: Minorista
-        Venta v1 = new Venta();
-        v1.setId(101L);
-        v1.setFecha(java.time.LocalDateTime.now().minusHours(3));
-        v1.setTotalesPersistidos(new java.math.BigDecimal("185.50"), new java.math.BigDecimal("185.50"));
-        v1.setTipoComprobante(com.dontoribio.pos.model.TipoComprobante.BOLETA);
-        com.dontoribio.pos.model.Cliente c1 = new com.dontoribio.pos.model.Cliente();
-        c1.setNombreRazonSocial("Juan Pérez");
-        v1.setCliente(c1);
-        v1.agregarPago(new com.dontoribio.pos.model.Pago(com.dontoribio.pos.model.MetodoPago.EFECTIVO, new java.math.BigDecimal("185.50"), "EFE-01"));
-        ventas.add(v1);
-
-        // Venta 2: Mayorista / Restaurante
-        Venta v2 = new Venta();
-        v2.setId(102L);
-        v2.setFecha(java.time.LocalDateTime.now().minusHours(2));
-        v2.setTotalesPersistidos(new java.math.BigDecimal("490.00"), new java.math.BigDecimal("490.00"));
-        v2.setTipoComprobante(com.dontoribio.pos.model.TipoComprobante.FACTURA);
-        com.dontoribio.pos.model.Cliente c2 = new com.dontoribio.pos.model.Cliente();
-        c2.setNombreRazonSocial("Restaurante Sabor Criollo");
-        v2.setCliente(c2);
-        v2.agregarPago(new com.dontoribio.pos.model.Pago(com.dontoribio.pos.model.MetodoPago.YAPE, new java.math.BigDecimal("490.00"), "YAPE-9841"));
-        ventas.add(v2);
-
-        // Venta 3: Minimarket
-        Venta v3 = new Venta();
-        v3.setId(103L);
-        v3.setFecha(java.time.LocalDateTime.now().minusMinutes(45));
-        v3.setTotalesPersistidos(new java.math.BigDecimal("1250.00"), new java.math.BigDecimal("1250.00"));
-        v3.setTipoComprobante(com.dontoribio.pos.model.TipoComprobante.BOLETA);
-        com.dontoribio.pos.model.Cliente c3 = new com.dontoribio.pos.model.Cliente();
-        c3.setNombreRazonSocial("Minimarket El Sol");
-        v3.setCliente(c3);
-        v3.agregarPago(new com.dontoribio.pos.model.Pago(com.dontoribio.pos.model.MetodoPago.TARJETA, new java.math.BigDecimal("1250.00"), "OP-4412"));
-        ventas.add(v3);
-
-        // Poblar la tabla de JavaFX
+        List<Venta> ventas;
+        try {
+            ventas = ventaDAO.listarPorFecha(LocalDate.now());
+        } catch (RuntimeException e) {
+            new Alert(Alert.AlertType.ERROR, "No se pudo cargar el historial de ventas: " + e.getMessage()).showAndWait();
+            ventas = new java.util.ArrayList<>();
+        }
         tablaVentas.setItems(FXCollections.observableArrayList(ventas));
-        var total = ventas.stream().map(Venta::getTotal).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+        var total = ventas.stream()
+                .filter(v -> v.getEstado() != com.dontoribio.pos.model.EstadoVenta.ANULADA)
+                .map(Venta::getTotal)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
         labelResumen.setText(ventas.size() + " venta(s) hoy - Total: S/ " + total.setScale(2, RoundingMode.HALF_UP));
     }
 

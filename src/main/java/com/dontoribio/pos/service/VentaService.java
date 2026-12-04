@@ -12,6 +12,8 @@ import com.dontoribio.pos.model.TipoCliente;
 import com.dontoribio.pos.model.TipoComprobante;
 import com.dontoribio.pos.model.Usuario;
 import com.dontoribio.pos.model.Venta;
+import com.dontoribio.pos.model.Caja;
+import com.dontoribio.pos.util.PosMonitoringServer;
 import com.google.common.base.Preconditions;
 import com.google.common.base.Strings;
 
@@ -89,8 +91,31 @@ public class VentaService {
         return venta;
     }
 
+    /** Anula una venta emitida (solo administradores) y devuelve el stock. */
+    public void anularVenta(Usuario solicitante, Long ventaId, String motivo) {
+        Preconditions.checkArgument(solicitante != null && solicitante.getRol() == com.dontoribio.pos.model.Rol.ADMINISTRADOR
+                && solicitante.isActivo(), "Solo un administrador activo puede anular ventas");
+        Preconditions.checkArgument(motivo != null && !motivo.isBlank(), "El motivo de anulacion es obligatorio");
+        ventaDAO.anularVenta(ventaId, solicitante.getId(), motivo.trim());
+        LOG.info("Venta anulada (ventaId={}, usuario={})", ventaId, solicitante.getId());
+    }
+
     public void registrarVenta(Venta venta) {
-        ventaDAO.registrarVenta(venta);
+        Preconditions.checkNotNull(venta, "La venta es obligatoria");
+        Caja caja = venta.getCaja();
+        Preconditions.checkState(caja != null && caja.getId() != null && caja.estaAbierta(),
+                "No se puede vender sin una caja abierta");
+        Preconditions.checkArgument(venta.getPagos().stream()
+                        .map(Pago::getMonto).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add)
+                        .compareTo(venta.getTotal()) == 0,
+                "La suma de los pagos debe ser igual al total de la venta");
+        try {
+            ventaDAO.registrarVenta(venta);
+            PosMonitoringServer.VENTAS_OK.increment();
+        } catch (RuntimeException e) {
+            PosMonitoringServer.VENTAS_ERROR.increment();
+            throw e;
+        }
         LOG.info("Venta registrada (usuario={}, total={})", venta.getUsuario().getId(), venta.getTotal());
     }
 }

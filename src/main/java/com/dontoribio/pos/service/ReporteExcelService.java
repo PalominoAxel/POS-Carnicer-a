@@ -9,6 +9,7 @@ import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ListMultimap;
 import com.google.common.collect.MultimapBuilder;
+import com.dontoribio.pos.util.PosMonitoringServer;
 import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -57,8 +58,11 @@ public class ReporteExcelService {
     /** Escribe el reporte de ventas en la ruta indicada (crea o reemplaza el archivo). */
     public void exportarVentas(List<Venta> ventas, LocalDate desde, LocalDate hasta, Path destino) throws IOException {
         Preconditions.checkNotNull(destino, "Debe indicar el archivo de destino");
+        long inicio = System.nanoTime();
         try (OutputStream salida = Files.newOutputStream(destino)) {
             exportarVentas(ventas, desde, hasta, salida);
+        } finally {
+            PosMonitoringServer.registrarTiempoReporte((System.nanoTime() - inicio) / 1_000_000);
         }
     }
 
@@ -89,8 +93,11 @@ public class ReporteExcelService {
     /** Escribe el reporte de compras en la ruta indicada (crea o reemplaza el archivo). */
     public void exportarCompras(List<Compra> compras, LocalDate desde, LocalDate hasta, Path destino) throws IOException {
         Preconditions.checkNotNull(destino, "Debe indicar el archivo de destino");
+        long inicio = System.nanoTime();
         try (OutputStream salida = Files.newOutputStream(destino)) {
             exportarCompras(compras, desde, hasta, salida);
+        } finally {
+            PosMonitoringServer.registrarTiempoReporte((System.nanoTime() - inicio) / 1_000_000);
         }
     }
 

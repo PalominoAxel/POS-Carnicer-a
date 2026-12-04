@@ -251,7 +251,7 @@ public class GestionUsuariosController {
             new Alert(Alert.AlertType.WARNING, "Las claves no coinciden").showAndWait();
             return;
         }
-        if (ConfiguracionService.CLAVE_MAESTRA_SOPORTE.equals(nueva)) {
+        if (configuracionService.esClaveMaestraSoporte(nueva)) {
             new Alert(Alert.AlertType.WARNING, "Esa clave de recuperacion no esta disponible, elija otra").showAndWait();
             return;
         }

@@ -22,7 +22,8 @@ public class UsuarioDAOImpl implements UsuarioDAO {
         // Comparacion case-insensitive: evita que "Juan" y "juan" se traten como cuentas
         // distintas (tanto para encontrar la cuenta correcta al loguear como para bloquear
         // duplicados al crear usuarios).
-        String sql = "SELECT id, username, password_hash, nombre_completo, rol, activo, fecha_creacion " +
+        String sql = "SELECT id, username, password_hash, nombre_completo, rol, activo, fecha_creacion, " +
+                "intentos_fallidos, bloqueado_hasta, ultimo_acceso " +
                 "FROM usuarios WHERE LOWER(username) = LOWER(?)";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -37,7 +38,8 @@ public class UsuarioDAOImpl implements UsuarioDAO {
 
     @Override
     public List<Usuario> listarTodos() {
-        String sql = "SELECT id, username, password_hash, nombre_completo, rol, activo, fecha_creacion " +
+        String sql = "SELECT id, username, password_hash, nombre_completo, rol, activo, fecha_creacion, " +
+                "intentos_fallidos, bloqueado_hasta, ultimo_acceso " +
                 "FROM usuarios ORDER BY nombre_completo";
         List<Usuario> usuarios = new ArrayList<>();
         try (Connection conn = DatabaseConnection.getConnection();
@@ -141,6 +143,27 @@ public class UsuarioDAOImpl implements UsuarioDAO {
         if (fechaCreacion != null) {
             usuario.setFechaCreacion(fechaCreacion.toLocalDateTime());
         }
+        usuario.setIntentosFallidos(rs.getInt("intentos_fallidos"));
+        Timestamp bloqueado = rs.getTimestamp("bloqueado_hasta");
+        usuario.setBloqueadoHasta(bloqueado == null ? null : bloqueado.toLocalDateTime());
+        Timestamp acceso = rs.getTimestamp("ultimo_acceso");
+        usuario.setUltimoAcceso(acceso == null ? null : acceso.toLocalDateTime());
         return usuario;
+    }
+
+    @Override
+    public void actualizarEstadoLogin(Long id, int intentosFallidos, LocalDateTime bloqueadoHasta,
+                                      LocalDateTime ultimoAcceso) {
+        String sql = "UPDATE usuarios SET intentos_fallidos = ?, bloqueado_hasta = ?, ultimo_acceso = ? WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, intentosFallidos);
+            ps.setTimestamp(2, bloqueadoHasta == null ? null : Timestamp.valueOf(bloqueadoHasta));
+            ps.setTimestamp(3, ultimoAcceso == null ? null : Timestamp.valueOf(ultimoAcceso));
+            ps.setLong(4, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al actualizar el estado de login del usuario", e);
+        }
     }
 }

@@ -13,7 +13,6 @@ import javafx.scene.control.TextInputDialog;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.Optional;
@@ -93,7 +92,7 @@ public class ControlCajaController {
         labelInfoTurno.setText("Turno abierto desde " + cajaActual.getFechaApertura().format(FORMATO_FECHA_HORA));
         botonAccion.setText("CERRAR CAJA");
 
-        Map<MetodoPago, BigDecimal> resumen = cajaService.resumenVentasDesde(cajaActual.getFechaApertura());
+        Map<MetodoPago, BigDecimal> resumen = cajaService.resumenVentas(cajaActual);
         BigDecimal efectivo = resumen.getOrDefault(MetodoPago.EFECTIVO, BigDecimal.ZERO);
         BigDecimal yape = resumen.getOrDefault(MetodoPago.YAPE, BigDecimal.ZERO);
         BigDecimal plin = resumen.getOrDefault(MetodoPago.PLIN, BigDecimal.ZERO);
@@ -150,6 +149,25 @@ public class ControlCajaController {
         }
     }
 
+    /** Pide el efectivo realmente contado en caja (arqueo), o null si el usuario cancela. */
+    private BigDecimal solicitarEfectivoContado() {
+        while (true) {
+            TextInputDialog dialogo = new TextInputDialog("0.00");
+            dialogo.setTitle("Arqueo de caja");
+            dialogo.setHeaderText("Cuente el efectivo que hay en caja");
+            dialogo.setContentText("Efectivo contado (S/):");
+            Optional<String> respuesta = dialogo.showAndWait();
+            if (respuesta.isEmpty()) {
+                return null;
+            }
+            BigDecimal parseado = parsearMonto(respuesta.get());
+            if (parseado != null && parseado.signum() >= 0) {
+                return parseado;
+            }
+            new Alert(Alert.AlertType.WARNING, "El efectivo contado debe ser un numero valido y no negativo").showAndWait();
+        }
+    }
+
     private BigDecimal parsearMonto(String texto) {
         if (texto == null || texto.isBlank()) {
             return null;
@@ -162,7 +180,7 @@ public class ControlCajaController {
     }
 
     private void cerrarCaja() {
-        Map<MetodoPago, BigDecimal> resumen = cajaService.resumenVentasDesde(cajaActual.getFechaApertura());
+        Map<MetodoPago, BigDecimal> resumen = cajaService.resumenVentas(cajaActual);
         StringBuilder detalle = new StringBuilder();
         detalle.append("Monto inicial: S/ ").append(cajaActual.getMontoInicial().setScale(2, RoundingMode.HALF_UP)).append('\n');
         for (MetodoPago metodo : MetodoPago.values()) {
@@ -172,8 +190,8 @@ public class ControlCajaController {
         BigDecimal totalVentas = cajaService.totalVentas(resumen);
         detalle.append("Total vendido: S/ ").append(totalVentas.setScale(2, RoundingMode.HALF_UP));
 
-        BigDecimal montoFinal = cajaService.efectivoEsperado(cajaActual, resumen);
-        detalle.append("\nEfectivo esperado en caja: S/ ").append(montoFinal);
+        BigDecimal esperado = cajaService.efectivoEsperado(cajaActual, resumen);
+        detalle.append("\nEfectivo esperado en caja: S/ ").append(esperado);
 
         Alert confirmacion = new Alert(Alert.AlertType.CONFIRMATION, detalle.toString(), ButtonType.OK, ButtonType.CANCEL);
         confirmacion.setTitle("Cierre de caja");
@@ -183,9 +201,16 @@ public class ControlCajaController {
             return;
         }
 
-        cajaService.cerrarCaja(cajaActual.getId(), LocalDateTime.now(), montoFinal);
+        BigDecimal contado = solicitarEfectivoContado();
+        if (contado == null) {
+            return;
+        }
+        Caja cerrada = cajaService.cerrarCaja(cajaActual, usuarioSesion, contado, null);
+        BigDecimal diferencia = cerrada.getDiferencia();
+        String resultado = diferencia.signum() == 0 ? "Caja cuadrada."
+                : (diferencia.signum() < 0 ? "FALTANTE de S/ " + diferencia.abs() : "SOBRANTE de S/ " + diferencia);
         cajaActual = null;
         actualizarVista();
-        new Alert(Alert.AlertType.INFORMATION, "Caja cerrada correctamente").showAndWait();
+        new Alert(Alert.AlertType.INFORMATION, "Caja cerrada correctamente.\n" + resultado).showAndWait();
     }
 }

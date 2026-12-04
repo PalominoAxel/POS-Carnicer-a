@@ -19,4 +19,8 @@ public interface UsuarioDAO {
     void actualizarPassword(Long id, String nuevoPasswordHash);
 
     void eliminar(Long id);
+
+    /** Guarda el estado de seguridad del login: intentos fallidos, bloqueo temporal y ultimo acceso. */
+    void actualizarEstadoLogin(Long id, int intentosFallidos, java.time.LocalDateTime bloqueadoHasta,
+                               java.time.LocalDateTime ultimoAcceso);
 }

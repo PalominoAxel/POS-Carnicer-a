@@ -81,3 +81,12 @@ java -jar target/pos-dontoribio.jar
 ```
 
 El jar que hay que ejecutar es `target/pos-dontoribio.jar` (el shade plugin lo reemplaza por la versión "shaded", con todas las dependencias adentro). `application.properties` debe existir en `src/main/resources/` **antes** de empaquetar (se copia dentro del jar); no se versiona en git porque tiene las credenciales reales — cada instalación crea el suyo copiando `application.properties.example`.
+
+
+## 7. Revisión contra el temario (2026-12-04)
+
+- **Base de datos (V2):** caja con arqueo y una sola caja abierta; ventas ligadas a su caja, IGV guardado, estado/anulación; detalle_ventas con nombre histórico y CHECK; usuarios con bloqueo persistente. Ver `docs/05-base-de-datos.md`.
+- **Seguridad:** eliminada la clave maestra escrita en el código; clave de recuperación con hash; pruebas de seguridad reales (`src/test/.../security`).
+- **Monitoreo:** `VENTAS_OK`/`VENTAS_ERROR` y el timer de reportes ahora se alimentan desde el código.
+- **Documentación del curso:** `docs/` (Lean Canvas, PMBOK, requerimientos, BPM, BD, UX/UI, arquitectura, pruebas, operación).
+- **Build:** plugin Javadoc, perfil `security` (OWASP Dependency-Check) y jobs de CI correspondientes.

@@ -10,5 +10,5 @@ Prometheus: http://localhost:9090 (job `pos-dontoribio`).
 | Q4 | `jvm_memory_used_bytes{area="heap"} / 1024 / 1024` | Heap por región (MB) |
 | Q5 | `sum(jvm_memory_used_bytes{area="heap"}) / 1024 / 1024` | Heap total (MB) |
 
-Q2 y Q3 muestran datos cuando los servicios llaman a `PosMonitoringServer.VENTAS_OK` y `registrarTiempoReporte()`.
-Mientras tanto, `scripts/DemoMetricas.java` genera tráfico simulado para validar la recolección.
+Q2 y Q3 muestran datos reales: `VentaService.registrarVenta` incrementa `VENTAS_OK`/`VENTAS_ERROR` y `ReporteExcelService` llama a `registrarTiempoReporte()`.
+`scripts/DemoMetricas.java` sigue disponible para generar tráfico simulado.

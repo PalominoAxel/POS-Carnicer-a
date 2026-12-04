@@ -6,6 +6,7 @@ import com.dontoribio.pos.dao.UsuarioDAO;
 import com.dontoribio.pos.dao.impl.UsuarioDAOImpl;
 import com.dontoribio.pos.model.Usuario;
 import com.dontoribio.pos.service.ConfiguracionService;
+import com.dontoribio.pos.service.UsuarioService;
 import com.dontoribio.pos.util.PasswordUtil;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -34,8 +35,6 @@ public class LoginController {
 
     private static final Logger LOG = LoggerFactory.getLogger(LoginController.class);
 
-    private static final int MAX_INTENTOS_FALLIDOS = 4;
-    private static final long DURACION_BLOQUEO_MS = 60_000L;
     private static final int LONGITUD_MINIMA_PASSWORD = 6;
 
     @FXML
@@ -88,8 +87,8 @@ public class LoginController {
 
     private final UsuarioDAO usuarioDAO = new UsuarioDAOImpl();
     private final ConfiguracionService configuracionService = new ConfiguracionService();
+    private final UsuarioService usuarioService = new UsuarioService(usuarioDAO);
 
-    private int intentosFallidos = 0;
     private long bloqueadoHasta = 0L;
     private Timeline temporizadorBloqueo;
 
@@ -113,31 +112,28 @@ public class LoginController {
             return;
         }
 
-        Optional<Usuario> usuarioOpt;
+        UsuarioService.Autenticacion auth;
         try {
-            usuarioOpt = usuarioDAO.buscarPorUsername(username);
+            auth = usuarioService.autenticar(username, password);
+        } catch (IllegalArgumentException e) {
+            labelError.setText("El usuario tiene una contrasena mal configurada");
+            return;
         } catch (RuntimeException e) {
             LOG.error("No se pudo conectar con la base de datos al intentar iniciar sesion (username={})", username, e);
             labelError.setText("No se pudo conectar con la base de datos");
             return;
         }
 
-        boolean credencialesValidas;
-        try {
-            credencialesValidas = usuarioOpt.isPresent() && usuarioOpt.get().isActivo()
-                    && PasswordUtil.verificarPassword(password, usuarioOpt.get().getPasswordHash());
-        } catch (IllegalArgumentException e) {
-            labelError.setText("El usuario tiene una contrasena mal configurada");
+        if (auth.resultado() == UsuarioService.Resultado.BLOQUEADO) {
+            activarBloqueo(auth.bloqueadoHasta().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
+            return;
+        }
+        if (auth.resultado() != UsuarioService.Resultado.OK) {
+            labelError.setText("Usuario o contrasena incorrectos");
             return;
         }
 
-        if (!credencialesValidas) {
-            registrarIntentoFallido();
-            return;
-        }
-
-        intentosFallidos = 0;
-        Usuario usuario = usuarioOpt.get();
+        Usuario usuario = auth.usuario();
         try {
             MainApp.getInstance().mostrarPantallaPrincipal(usuario);
         } catch (RuntimeException e) {
@@ -158,18 +154,9 @@ public class LoginController {
         return System.currentTimeMillis() < bloqueadoHasta;
     }
 
-    private void registrarIntentoFallido() {
-        intentosFallidos++;
-        if (intentosFallidos >= MAX_INTENTOS_FALLIDOS) {
-            activarBloqueo();
-        } else {
-            labelError.setText("Usuario o contrasena incorrectos");
-        }
-    }
-
-    /** Invalida el ingreso por 1 minuto tras 4 intentos fallidos y habilita el desbloqueo por codigo. */
-    private void activarBloqueo() {
-        bloqueadoHasta = System.currentTimeMillis() + DURACION_BLOQUEO_MS;
+    /** Muestra el bloqueo (el conteo de intentos y la hora de fin viven en la base de datos). */
+    private void activarBloqueo(long hastaEpochMs) {
+        bloqueadoHasta = hastaEpochMs;
         botonIniciarSesion.setDisable(true);
         campoCodigoDesbloqueo.clear();
         panelBloqueo.setVisible(true);
@@ -201,7 +188,6 @@ public class LoginController {
             temporizadorBloqueo.stop();
         }
         bloqueadoHasta = 0L;
-        intentosFallidos = 0;
         botonIniciarSesion.setDisable(false);
         panelBloqueo.setVisible(false);
         panelBloqueo.setManaged(false);
@@ -211,6 +197,7 @@ public class LoginController {
     @FXML
     private void onDesbloquearConCodigo(ActionEvent event) {
         if (configuracionService.esClaveDeRecuperacionValida(campoCodigoDesbloqueo.getText())) {
+            usuarioService.desbloquear(normalizarUsername(campoUsername.getText()));
             desactivarBloqueo();
             labelError.setText("Ingreso desbloqueado. Intente iniciar sesion nuevamente.");
         } else {
@@ -308,6 +295,7 @@ public class LoginController {
         }
 
         usuarioDAO.actualizarPassword(usuarioOpt.get().getId(), PasswordUtil.hashPassword(nueva));
+        usuarioService.desbloquear(username);
         desactivarBloqueo();
         cerrarPanelRecuperacion();
         campoUsername.setText(username);

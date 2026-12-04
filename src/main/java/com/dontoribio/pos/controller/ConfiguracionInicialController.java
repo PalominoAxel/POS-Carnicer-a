@@ -88,7 +88,7 @@ public class ConfiguracionInicialController {
             labelMensaje.setText("Las claves de recuperacion no coinciden");
             return;
         }
-        if (ConfiguracionService.CLAVE_MAESTRA_SOPORTE.equals(claveRecuperacion)) {
+        if (configuracionService.esClaveMaestraSoporte(claveRecuperacion)) {
             labelMensaje.setText("Esa clave de recuperacion no esta disponible, elija otra");
             return;
         }

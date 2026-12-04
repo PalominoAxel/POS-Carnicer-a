@@ -621,9 +621,10 @@ tabla.setPlaceholder(placeholder);
         Venta venta = ventaService.construirVenta(usuarioSesion, cliente, tipoComprobante,
                 documento.isEmpty() ? null : documento, lista.getItems(), metodoPago);
 
+        venta.setCaja(cajaActual);
         try {
             ventaService.registrarVenta(venta);
-        } catch (IllegalStateException e) {
+        } catch (IllegalStateException | IllegalArgumentException e) {
             new Alert(Alert.AlertType.ERROR, e.getMessage()).showAndWait();
             return;
         } catch (RuntimeException e) {

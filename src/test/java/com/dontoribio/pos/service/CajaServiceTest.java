@@ -2,6 +2,7 @@ package com.dontoribio.pos.service;
 
 import com.dontoribio.pos.dao.CajaDAO;
 import com.dontoribio.pos.model.Caja;
+import com.dontoribio.pos.model.EstadoCaja;
 import com.dontoribio.pos.model.MetodoPago;
 import com.dontoribio.pos.model.Usuario;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,7 +18,10 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -55,13 +59,37 @@ class CajaServiceTest {
     }
 
     @Test
-    void cerrarCaja_delegaDirectamenteEnElDAO() {
-        LocalDateTime fechaCierre = LocalDateTime.of(2026, 10, 7, 20, 0);
-        BigDecimal montoFinal = new BigDecimal("250.00");
+    void cerrarCaja_guardaArqueoConFaltante() {
+        Caja caja = new Caja();
+        caja.setId(3L);
+        caja.setMontoInicial(new BigDecimal("50.00"));
+        Usuario cajero = new Usuario();
+        cajero.setId(7L);
+        Map<MetodoPago, BigDecimal> resumen = new EnumMap<>(MetodoPago.class);
+        resumen.put(MetodoPago.EFECTIVO, new BigDecimal("100.00"));
+        when(cajaDAO.resumenVentasPorCaja(3L)).thenReturn(resumen);
 
-        cajaService.cerrarCaja(3L, fechaCierre, montoFinal);
+        Caja cerrada = cajaService.cerrarCaja(caja, cajero, new BigDecimal("145"), "falto un sencillo");
 
-        verify(cajaDAO).cerrarCaja(3L, fechaCierre, montoFinal);
+        verify(cajaDAO).cerrarCaja(eq(3L), any(LocalDateTime.class), eq(new BigDecimal("145.00")),
+                eq(new BigDecimal("150.00")), eq(7L), eq("falto un sencillo"));
+        assertEquals(new BigDecimal("-5.00"), cerrada.getDiferencia());
+        assertEquals(EstadoCaja.CERRADA, cerrada.getEstado());
+        assertFalse(cerrada.estaAbierta());
+    }
+
+    @Test
+    void cerrarCaja_conEfectivoNegativo_seRechaza() {
+        Caja caja = new Caja();
+        caja.setId(3L);
+        assertThrows(IllegalArgumentException.class,
+                () -> cajaService.cerrarCaja(caja, new Usuario(), new BigDecimal("-1"), null));
+    }
+
+    @Test
+    void abrirCaja_conMontoNegativo_seRechaza() {
+        assertThrows(IllegalArgumentException.class,
+                () -> cajaService.abrirCaja(new Usuario(), new BigDecimal("-1")));
     }
 
     @Test

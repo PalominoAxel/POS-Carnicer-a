@@ -6,6 +6,7 @@ import com.dontoribio.pos.model.Rol;
 import com.dontoribio.pos.model.Usuario;
 import com.dontoribio.pos.util.PasswordUtil;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,6 +21,53 @@ public class UsuarioService {
 
     public UsuarioService(UsuarioDAO usuarioDAO) {
         this.usuarioDAO = usuarioDAO;
+    }
+
+    public static final int MAX_INTENTOS_FALLIDOS = 4;
+    public static final long MINUTOS_BLOQUEO = 1;
+
+    public enum Resultado { OK, CREDENCIALES_INVALIDAS, BLOQUEADO }
+
+    /** Resultado de un intento de login; bloqueadoHasta solo aplica cuando resultado == BLOQUEADO. */
+    public record Autenticacion(Resultado resultado, Usuario usuario, LocalDateTime bloqueadoHasta) {
+    }
+
+    /**
+     * Valida usuario y contrasena con bloqueo persistente en la base de datos: tras
+     * {@value #MAX_INTENTOS_FALLIDOS} fallos la cuenta queda bloqueada {@value #MINUTOS_BLOQUEO} minuto(s),
+     * aunque se cierre y vuelva a abrir el programa.
+     */
+    public Autenticacion autenticar(String username, String password) {
+        LocalDateTime ahora = LocalDateTime.now();
+        Optional<Usuario> opt = usuarioDAO.buscarPorUsername(username);
+        if (opt.isEmpty() || !opt.get().isActivo()) {
+            return new Autenticacion(Resultado.CREDENCIALES_INVALIDAS, null, null);
+        }
+        Usuario u = opt.get();
+        if (u.estaBloqueado(ahora)) {
+            return new Autenticacion(Resultado.BLOQUEADO, null, u.getBloqueadoHasta());
+        }
+        if (PasswordUtil.verificarPassword(password, u.getPasswordHash())) {
+            usuarioDAO.actualizarEstadoLogin(u.getId(), 0, null, ahora);
+            u.setIntentosFallidos(0);
+            u.setBloqueadoHasta(null);
+            u.setUltimoAcceso(ahora);
+            return new Autenticacion(Resultado.OK, u, null);
+        }
+        int intentos = u.getIntentosFallidos() + 1;
+        if (intentos >= MAX_INTENTOS_FALLIDOS) {
+            LocalDateTime hasta = ahora.plusMinutes(MINUTOS_BLOQUEO);
+            usuarioDAO.actualizarEstadoLogin(u.getId(), 0, hasta, u.getUltimoAcceso());
+            return new Autenticacion(Resultado.BLOQUEADO, null, hasta);
+        }
+        usuarioDAO.actualizarEstadoLogin(u.getId(), intentos, null, u.getUltimoAcceso());
+        return new Autenticacion(Resultado.CREDENCIALES_INVALIDAS, null, null);
+    }
+
+    /** Quita el bloqueo de una cuenta (clave de recuperacion validada antes por quien llama). */
+    public void desbloquear(String username) {
+        usuarioDAO.buscarPorUsername(username)
+                .ifPresent(u -> usuarioDAO.actualizarEstadoLogin(u.getId(), 0, null, u.getUltimoAcceso()));
     }
 
     public boolean esAdministrador(Usuario usuario) {

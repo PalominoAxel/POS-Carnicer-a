@@ -3,7 +3,7 @@
 [![CI](https://github.com/PalominoAxel/POS-Carnicer-a/actions/workflows/ci.yml/badge.svg)](https://github.com/PalominoAxel/POS-Carnicer-a/actions/workflows/ci.yml)
 [![Abrir en GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/PalominoAxel/POS-Carnicer-a?quickstart=1)
 
-![Java](https://img.shields.io/badge/Java-17-orange) ![JavaFX](https://img.shields.io/badge/JavaFX-21-blue) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Base_de_datos-336791) ![Maven](https://img.shields.io/badge/Maven-Gesti%C3%B3n_de_dependencias-red)
+![Java](https://img.shields.io/badge/Java-17-orange) ![JavaFX](https://img.shields.io/badge/JavaFX-21-blue) ![H2](https://img.shields.io/badge/H2-Base_de_datos_embebida-336791) ![Maven](https://img.shields.io/badge/Maven-Gesti%C3%B3n_de_dependencias-red)
 
 ## 1. Descripción general
 
@@ -11,7 +11,7 @@
 
 A diferencia de un punto de venta genérico, el proyecto contempla el **pesaje de productos** mediante una balanza conectada por puerto serial, además de un modo simulado que permite trabajar sin disponer del equipo físico durante el desarrollo o las demostraciones.
 
-El sistema está implementado en **Java 17** con **JavaFX y FXML** para las pantallas, **PostgreSQL** para la persistencia de información y **Maven** para compilar, ejecutar y administrar dependencias.
+El sistema está implementado en **Java 17** con **JavaFX y FXML** para las pantallas, **H2 embebida** (modo compatible con PostgreSQL) para la persistencia de información y **Maven** para compilar, ejecutar y administrar dependencias.
 
 ## 2. Problema que busca resolver
 
@@ -52,8 +52,8 @@ Estas secciones se corresponden con controladores, modelos y servicios presentes
 | Java 17 | Lenguaje de programación y lógica de la aplicación. |
 | JavaFX 21.0.4 | Interfaz gráfica de escritorio. |
 | FXML | Definición de vistas separadas de sus controladores. |
-| PostgreSQL | Base de datos relacional. |
-| JDBC | Comunicación con PostgreSQL. |
+| H2 (modo PostgreSQL) | Base de datos relacional embebida: no requiere instalar ningún servidor. |
+| JDBC | Comunicación con la base de datos. |
 | HikariCP | Administración del pool de conexiones. |
 | Maven | Gestión de dependencias, compilación y ejecución. |
 | jSerialComm | Comunicación serial con la balanza. |
@@ -89,13 +89,12 @@ src/
     └── VentaServiceTest.java
 ```
 
-**Flujo conceptual:** el usuario interactúa con las pantallas FXML; sus controladores invocan los servicios de negocio; los servicios y DAO trabajan con los modelos y la base de datos PostgreSQL. El servicio de balanza encapsula la lectura del peso, para permitir una implementación real y otra simulada.
+**Flujo conceptual:** el usuario interactúa con las pantallas FXML; sus controladores invocan los servicios de negocio; los servicios y DAO trabajan con los modelos y la base de datos H2. El servicio de balanza encapsula la lectura del peso, para permitir una implementación real y otra simulada.
 
 ## 7. Requisitos para ejecutar el proyecto
 
 - **JDK 17** instalado y configurado.
 - **Apache Maven** disponible desde la terminal.
-- **PostgreSQL** instalado y en funcionamiento.
 - Un IDE como **Visual Studio Code** con extensiones para Java, o IntelliJ IDEA.
 - Para usar la balanza real: dispositivo y puerto serial compatibles, con la configuración adecuada.
 
@@ -110,47 +109,19 @@ cd POS-Carnicer-a
 
 > Si descargaste el proyecto como ZIP, descomprímelo y abre la carpeta que contiene `pom.xml`.
 
-### Paso 2. Preparar PostgreSQL
+### Paso 2. Base de datos
 
-Crea una base de datos denominada `dontoribio_pos` y revisa los scripts incluidos en:
+No hay nada que instalar: al abrir la app por primera vez se crea una base H2 en la carpeta de datos del usuario y `SchemaInitializer` ejecuta, en orden:
 
-```text
-src/main/resources/db/schema.sql
-src/main/resources/db/productos.sql
-src/main/resources/db/roles.sql
-```
+1. `db/schema.sql` (tablas base, idempotente),
+2. `db/migrations/V2__caja_usuarios_ventas.sql` (ajustes de caja, usuarios, ventas y detalle_ventas; se aplica una sola vez y su versión queda en la tabla `configuracion`),
+3. `db/productos.sql` (catálogo inicial, solo en el primer arranque).
 
-El esquema define la estructura de la base de datos; los otros scripts contienen datos o configuración complementaria. Revisa el contenido y el orden de ejecución antes de aplicarlos en tu entorno. Utiliza una cuenta de aplicación con permisos restringidos, no el superusuario de PostgreSQL.
+El diseño completo de la base (diagrama ER, reglas, seguridad) está en [docs/05-base-de-datos.md](docs/05-base-de-datos.md). En producción (`db.schema.initialize=false`) el administrador debe ejecutar esos scripts antes de arrancar; ver [DESPLIEGUE_PIERO.md](DESPLIEGUE_PIERO.md).
 
-### Paso 3. Configurar la conexión
+### Paso 3. Configuración (opcional)
 
-Copia el archivo:
-
-```text
-src/main/resources/application.properties.example
-```
-
-con el nombre:
-
-```text
-src/main/resources/application.properties
-```
-
-Edita sus valores según tu instalación:
-
-```properties
-db.url=jdbc:postgresql://localhost:5432/dontoribio_pos
-db.user=pos_app
-db.password=TU_CONTRASENA
-
-balanza.puerto=COM3
-balanza.baudRate=9600
-balanza.modo=SIMULADA
-
-seguridad.clave_recuperacion=TU_CLAVE_SEGURA
-```
-
-**Importante:** no publiques contraseñas reales ni subas tu `application.properties` personal al repositorio. El proyecto incluye un archivo de ejemplo para compartir la estructura de configuración sin revelar credenciales.
+`application.properties.example` solo sirve para sobrescribir valores a mano (otra base de datos, puerto de balanza). La clave de recuperación y el nombre del negocio se definen en el asistente de configuración inicial. Si el soporte técnico necesita una clave maestra, se define **fuera del código** con la variable de entorno `POS_SOPORTE_CLAVE` (o `-Dpos.soporte.clave`); sin ella no existe ninguna clave maestra.
 
 ### Paso 4. Compilar y ejecutar
 
@@ -193,7 +164,8 @@ El repositorio incorpora varios elementos orientados al mantenimiento del softwa
 - **Pruebas unitarias:** clases de prueba para los servicios de caja, usuarios y ventas.
 - **Separación de capas:** controladores, servicios, modelos y objetos DAO independientes.
 - **Contraseñas:** dependencia BCrypt para el tratamiento de credenciales.
-- **Conexiones:** HikariCP para gestionar conexiones a PostgreSQL.
+- **Conexiones:** HikariCP para gestionar conexiones a la base de datos.
+- **Seguridad de acceso:** bloqueo de login guardado en la base de datos, clave de recuperación con hash BCrypt, ver [docs/08-pruebas-seguridad.md](docs/08-pruebas-seguridad.md).
 - **Configuración externa:** archivo de ejemplo para evitar compartir secretos reales.
 - **Respaldo:** scripts PowerShell en `scripts/` para tareas relacionadas con copias de seguridad de la base de datos.
 - **Registro de eventos:** integración de Logback para diagnóstico.
@@ -238,6 +210,7 @@ Guia completa del flujo de trabajo: [CONTRIBUTING.md](CONTRIBUTING.md).
 - [Repositorio del proyecto](https://github.com/PalominoAxel/POS-Carnicer-a)
 - [Historial de commits](https://github.com/PalominoAxel/POS-Carnicer-a/commits/principal/)
 - [Documento de mejoras del curso](MEJORAS-CURSO.md)
+- [Documentación del curso (planificación, diseño, desarrollo, pruebas y operación)](docs/README.md)
 
 ## 15. Despliegue, perfiles y versión 0.8.0
 

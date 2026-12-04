@@ -16,8 +16,13 @@ public interface CajaDAO {
     /** Ultima caja sin cerrar (fecha_cierre nula), si existe. */
     Optional<Caja> buscarCajaAbierta();
 
-    void cerrarCaja(Long id, LocalDateTime fechaCierre, BigDecimal montoFinal);
+    /**
+     * Cierra el turno con su arqueo: efectivo contado (montoFinal), efectivo esperado, diferencia,
+     * usuario que cierra y observaciones. Libera la marca de "caja abierta".
+     */
+    void cerrarCaja(Long id, LocalDateTime fechaCierre, BigDecimal montoFinal, BigDecimal montoEsperado,
+                    Long usuarioCierreId, String observaciones);
 
-    /** Suma el monto cobrado por cada metodo de pago desde la fecha indicada (inclusive). */
-    Map<MetodoPago, BigDecimal> resumenVentasDesde(LocalDateTime desde);
+    /** Suma lo cobrado por metodo de pago en las ventas EMITIDAS de esa caja (ventas.caja_id). */
+    Map<MetodoPago, BigDecimal> resumenVentasPorCaja(Long cajaId);
 }

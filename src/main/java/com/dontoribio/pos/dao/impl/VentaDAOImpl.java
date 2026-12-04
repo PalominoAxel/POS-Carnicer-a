@@ -26,10 +26,10 @@ public class VentaDAOImpl implements VentaDAO {
     public Venta registrarVenta(Venta venta) {
         // RETURNING no es portable entre motores (H2 no lo soporta); el id generado se
         // recupera con getGeneratedKeys(), que funciona igual en H2 y en Postgres.
-        String sqlVenta = "INSERT INTO ventas (fecha, cliente_id, usuario_id, subtotal, total, tipo_comprobante, documento_cliente) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?)";
-        String sqlDetalle = "INSERT INTO detalle_ventas (venta_id, producto_id, peso_kg, precio_unitario, importe) " +
-                "VALUES (?, ?, ?, ?, ?)";
+        String sqlVenta = "INSERT INTO ventas (fecha, cliente_id, usuario_id, subtotal, total, tipo_comprobante, documento_cliente, " +
+                "caja_id, estado, valor_venta, igv) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'EMITIDA', ?, ?)";
+        String sqlDetalle = "INSERT INTO detalle_ventas (venta_id, producto_id, peso_kg, precio_unitario, importe, nombre_producto) " +
+                "VALUES (?, ?, ?, ?, ?, ?)";
         String sqlPago = "INSERT INTO pagos (venta_id, metodo_pago, monto, referencia) VALUES (?, ?, ?, ?)";
         String sqlStock = "UPDATE productos SET stock_disponible = stock_disponible - ? WHERE id = ?";
 
@@ -47,6 +47,13 @@ public class VentaDAOImpl implements VentaDAO {
                     ps.setString(6, venta.getTipoComprobante() == null
                             ? TipoComprobante.TICKET_SIMPLE.name() : venta.getTipoComprobante().name());
                     ps.setString(7, venta.getDocumentoCliente());
+                    if (venta.getCaja() == null || venta.getCaja().getId() == null) {
+                        ps.setNull(8, Types.BIGINT);
+                    } else {
+                        ps.setLong(8, venta.getCaja().getId());
+                    }
+                    ps.setBigDecimal(9, venta.getValorVenta());
+                    ps.setBigDecimal(10, venta.getIgv());
                     ps.executeUpdate();
                     try (ResultSet rs = ps.getGeneratedKeys()) {
                         if (rs.next()) {
@@ -62,6 +69,7 @@ public class VentaDAOImpl implements VentaDAO {
                         ps.setBigDecimal(3, detalle.getPesoKg());
                         ps.setBigDecimal(4, detalle.getPrecioUnitario());
                         ps.setBigDecimal(5, detalle.getImporte());
+                        ps.setString(6, detalle.getProducto().getNombre());
                         ps.addBatch();
                     }
                     ps.executeBatch();
@@ -137,7 +145,7 @@ public class VentaDAOImpl implements VentaDAO {
 
     @Override
     public List<Venta> listarPorRangoFechas(LocalDate desde, LocalDate hasta) {
-        String sql = "SELECT v.id, v.fecha, v.subtotal, v.total, v.tipo_comprobante, v.documento_cliente, " +
+        String sql = "SELECT v.id, v.fecha, v.subtotal, v.total, v.tipo_comprobante, v.documento_cliente, v.estado, v.caja_id, " +
                 "c.id AS cliente_id, c.nombre_razon_social AS cliente_nombre, c.tipo_cliente, " +
                 "u.id AS usuario_id, u.nombre_completo AS usuario_nombre, u.rol AS usuario_rol " +
                 "FROM ventas v " +
@@ -178,7 +186,7 @@ public class VentaDAOImpl implements VentaDAO {
 
     @Override
     public Optional<Venta> buscarVentaCompleta(Long id) {
-        String sqlVenta = "SELECT v.id, v.fecha, v.subtotal, v.total, v.tipo_comprobante, v.documento_cliente, " +
+        String sqlVenta = "SELECT v.id, v.fecha, v.subtotal, v.total, v.tipo_comprobante, v.documento_cliente, v.estado, v.caja_id, " +
                 "c.id AS cliente_id, c.nombre_razon_social AS cliente_nombre, c.tipo_cliente, " +
                 "u.id AS usuario_id, u.nombre_completo AS usuario_nombre, u.rol AS usuario_rol " +
                 "FROM ventas v " +
@@ -198,7 +206,7 @@ public class VentaDAOImpl implements VentaDAO {
             }
 
             String sqlDetalle = "SELECT dv.peso_kg, dv.precio_unitario, dv.importe, " +
-                    "p.id AS producto_id, p.codigo, p.nombre, p.unidad_medida " +
+                    "dv.nombre_producto, p.id AS producto_id, p.codigo, p.nombre, p.unidad_medida " +
                     "FROM detalle_ventas dv JOIN productos p ON p.id = dv.producto_id " +
                     "WHERE dv.venta_id = ?";
             List<DetalleVenta> detalles = new ArrayList<>();
@@ -213,6 +221,7 @@ public class VentaDAOImpl implements VentaDAO {
                         producto.setUnidadMedida(rs.getString("unidad_medida"));
 
                         DetalleVenta detalle = new DetalleVenta();
+                        detalle.setNombreProducto(rs.getString("nombre_producto"));
                         detalle.setProducto(producto);
                         detalle.setPesoKg(rs.getBigDecimal("peso_kg"));
                         detalle.setPrecioUnitario(rs.getBigDecimal("precio_unitario"));
@@ -242,6 +251,43 @@ public class VentaDAOImpl implements VentaDAO {
         }
     }
 
+    @Override
+    public void anularVenta(Long ventaId, Long usuarioAnulacionId, String motivo) {
+        String sqlAnular = "UPDATE ventas SET estado = 'ANULADA', fecha_anulacion = ?, usuario_anulacion_id = ?, " +
+                "motivo_anulacion = ? WHERE id = ? AND estado = 'EMITIDA'";
+        String sqlStock = "UPDATE productos SET stock_disponible = stock_disponible + " +
+                "(SELECT SUM(dv.peso_kg) FROM detalle_ventas dv WHERE dv.venta_id = ? AND dv.producto_id = productos.id) " +
+                "WHERE id IN (SELECT dv2.producto_id FROM detalle_ventas dv2 WHERE dv2.venta_id = ?)";
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = conn.prepareStatement(sqlAnular)) {
+                    ps.setTimestamp(1, Timestamp.valueOf(LocalDateTime.now()));
+                    ps.setLong(2, usuarioAnulacionId);
+                    ps.setString(3, motivo);
+                    ps.setLong(4, ventaId);
+                    if (ps.executeUpdate() == 0) {
+                        conn.rollback();
+                        throw new IllegalStateException("La venta no existe o ya esta anulada");
+                    }
+                }
+                try (PreparedStatement ps = conn.prepareStatement(sqlStock)) {
+                    ps.setLong(1, ventaId);
+                    ps.setLong(2, ventaId);
+                    ps.executeUpdate();
+                }
+                conn.commit();
+                LOG.info("Venta {} anulada por usuario {}", ventaId, usuarioAnulacionId);
+            } catch (SQLException e) {
+                conn.rollback();
+                LOG.error("Error al anular la venta {}, se revirtio la transaccion", ventaId, e);
+                throw new RuntimeException("Error al anular la venta", e);
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Error de conexion al anular la venta", e);
+        }
+    }
+
     private Venta mapearCabecera(ResultSet rs) throws SQLException {
         Venta venta = new Venta();
         venta.setId(rs.getLong("id"));
@@ -249,6 +295,13 @@ public class VentaDAOImpl implements VentaDAO {
         venta.setTotalesPersistidos(rs.getBigDecimal("subtotal"), rs.getBigDecimal("total"));
         venta.setTipoComprobante(TipoComprobante.valueOf(rs.getString("tipo_comprobante")));
         venta.setDocumentoCliente(rs.getString("documento_cliente"));
+        venta.setEstado(EstadoVenta.valueOf(rs.getString("estado")));
+        long cajaId = rs.getLong("caja_id");
+        if (!rs.wasNull()) {
+            Caja caja = new Caja();
+            caja.setId(cajaId);
+            venta.setCaja(caja);
+        }
 
         Cliente cliente = new Cliente();
         cliente.setId(rs.getLong("cliente_id"));

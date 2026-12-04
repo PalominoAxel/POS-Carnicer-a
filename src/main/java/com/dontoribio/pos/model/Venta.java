@@ -22,6 +22,25 @@ public class Venta {
     private BigDecimal total = BigDecimal.ZERO;
     private TipoComprobante tipoComprobante = TipoComprobante.TICKET_SIMPLE;
     private String documentoCliente;
+    private Caja caja;
+    private EstadoVenta estado = EstadoVenta.EMITIDA;
+
+    /** Turno de caja en el que se cobro la venta (ventas.caja_id). */
+    public Caja getCaja() {
+        return caja;
+    }
+
+    public void setCaja(Caja caja) {
+        this.caja = caja;
+    }
+
+    public EstadoVenta getEstado() {
+        return estado;
+    }
+
+    public void setEstado(EstadoVenta estado) {
+        this.estado = estado;
+    }
 
     public Venta() {
     }
